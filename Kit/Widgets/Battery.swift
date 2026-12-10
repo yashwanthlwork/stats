@@ -130,7 +130,11 @@ public class BatteryWidget: WidgetWrapper {
             }
         }
         
-        let batterySize: CGSize = self.xlSizeState ? CGSize(width: 26, height: 14) : CGSize(width: 22, height: 12)
+        let showInnerWithCharger = self.additional == "innerPercentage" && ACStatus && self.chargerIconInside
+        var batterySize: CGSize = self.xlSizeState ? CGSize(width: 26, height: 14) : CGSize(width: 22, height: 12)
+        if showInnerWithCharger {
+            batterySize.width += 6
+        }
         
         if ACStatus && !self.chargerIconInside {
             if x != 0 {
@@ -217,20 +221,24 @@ public class BatteryWidget: WidgetWrapper {
                 let fontSize: CGFloat = self.xlSizeState ? 9 : 8
                 let style = NSMutableParagraphStyle()
                 style.alignment = .center
+                let fgColor = self.contrastForegroundColor(for: color, coverage: CGFloat(percentage))
                 let attributes = [
                     NSAttributedString.Key.font: NSFont.systemFont(ofSize: fontSize, weight: .bold),
-                    NSAttributedString.Key.foregroundColor: NSColor.clear,
+                    NSAttributedString.Key.foregroundColor: fgColor,
                     NSAttributedString.Key.paragraphStyle: style
                 ]
-                
+
                 let value = "\(Int((percentage.rounded(toPlaces: 2)) * 100))"
-                let rect = CGRect(x: inner.bounds.origin.x, y: (Constants.Widget.height-(fontSize+2))/2, width: maxWidth, height: fontSize)
-                let str = NSAttributedString.init(string: value, attributes: attributes)
-                
-                ctx.saveGState()
-                ctx.setBlendMode(.destinationIn)
+                let boltAreaWidth: CGFloat = showInnerWithCharger ? 7 : 0
+                let textWidth = maxWidth - boltAreaWidth
+                let rect = CGRect(
+                    x: inner.bounds.origin.x + (showInnerWithCharger ? 0.5 : 0),
+                    y: (Constants.Widget.height - (fontSize + 2)) / 2,
+                    width: textWidth,
+                    height: fontSize
+                )
+                let str = NSAttributedString(string: value, attributes: attributes)
                 str.draw(with: rect)
-                ctx.restoreGState()
             }
         } else {
             let attributes = [
@@ -249,21 +257,87 @@ public class BatteryWidget: WidgetWrapper {
         }
         
         if ACStatus && self.chargerIconInside {
-            let batteryCenter: CGPoint = CGPoint(
-                x: batteryFrame.bounds.origin.x + (batteryFrame.bounds.width/2),
-                y: batteryFrame.bounds.origin.y + (batteryFrame.bounds.height/2)
-            )
-            self.drawACIcon(
-                ctx: ctx,
-                center: batteryCenter,
-                height: 12,
-                charging: charging
-            )
+            if showInnerWithCharger, let percentage {
+                let boltCenter = CGPoint(
+                    x: batteryFrame.bounds.maxX - 4.5,
+                    y: batteryFrame.bounds.origin.y + (batteryFrame.bounds.height / 2)
+                )
+                let fillColor = percentage.batteryColor(color: self.colorState)
+                let fgColor = self.contrastForegroundColor(for: fillColor, coverage: percentage >= 0.85 ? 1.0 : 0.25)
+                self.drawCompactACIcon(
+                    ctx: ctx,
+                    center: boltCenter,
+                    height: self.xlSizeState ? 10 : 8.5,
+                    charging: charging,
+                    color: fgColor
+                )
+            } else {
+                let batteryCenter: CGPoint = CGPoint(
+                    x: batteryFrame.bounds.origin.x + (batteryFrame.bounds.width / 2),
+                    y: batteryFrame.bounds.origin.y + (batteryFrame.bounds.height / 2)
+                )
+                self.drawACIcon(
+                    ctx: ctx,
+                    center: batteryCenter,
+                    height: 12,
+                    charging: charging
+                )
+            }
         }
         
         self.setWidth(width)
     }
     
+    private func contrastForegroundColor(for fillColor: NSColor, coverage: CGFloat) -> NSColor {
+        let resolved = fillColor.usingColorSpace(.sRGB) ?? fillColor
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        resolved.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let fillLuminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let menuBarLuminance: CGFloat = self.isDarkMode ? 0.15 : 0.85
+        let effectiveLuminance = coverage >= 0.5
+            ? fillLuminance
+            : (0.5 * fillLuminance + 0.5 * menuBarLuminance)
+        return effectiveLuminance > 0.52 ? NSColor.black : NSColor.white
+    }
+
+    private func drawCompactACIcon(ctx: CGContext, center: CGPoint, height: CGFloat, charging: Bool, color: NSColor) {
+        let iconPath = NSBezierPath()
+        let w: CGFloat = 5.0
+        let halfW = w / 2
+        let halfH = height / 2
+
+        if charging {
+            iconPath.move(to: CGPoint(x: center.x - 1.2, y: center.y - halfH))
+            iconPath.line(to: CGPoint(x: center.x + halfW, y: center.y + 0.6))
+            iconPath.line(to: CGPoint(x: center.x + 0.4, y: center.y + 0.6))
+            iconPath.line(to: CGPoint(x: center.x + 1.2, y: center.y + halfH))
+            iconPath.line(to: CGPoint(x: center.x - halfW, y: center.y - 0.6))
+            iconPath.line(to: CGPoint(x: center.x - 0.4, y: center.y - 0.6))
+            iconPath.close()
+        } else {
+            iconPath.move(to: CGPoint(x: center.x - 0.8, y: center.y - halfH))
+            iconPath.line(to: CGPoint(x: center.x + 0.8, y: center.y - halfH))
+            iconPath.line(to: CGPoint(x: center.x + 0.8, y: center.y - 1.2))
+            iconPath.line(to: CGPoint(x: center.x + halfW, y: center.y + 0.2))
+            iconPath.line(to: CGPoint(x: center.x + halfW, y: center.y + 2.2))
+            iconPath.line(to: CGPoint(x: center.x + 1.6, y: center.y + 2.2))
+            iconPath.line(to: CGPoint(x: center.x + 1.6, y: center.y + halfH))
+            iconPath.line(to: CGPoint(x: center.x + 0.3, y: center.y + halfH))
+            iconPath.line(to: CGPoint(x: center.x + 0.3, y: center.y + 2.2))
+            iconPath.line(to: CGPoint(x: center.x - 0.3, y: center.y + 2.2))
+            iconPath.line(to: CGPoint(x: center.x - 0.3, y: center.y + halfH))
+            iconPath.line(to: CGPoint(x: center.x - 1.6, y: center.y + halfH))
+            iconPath.line(to: CGPoint(x: center.x - 1.6, y: center.y + 2.2))
+            iconPath.line(to: CGPoint(x: center.x - halfW, y: center.y + 2.2))
+            iconPath.line(to: CGPoint(x: center.x - halfW, y: center.y + 0.2))
+            iconPath.line(to: CGPoint(x: center.x - 0.8, y: center.y - 1.2))
+            iconPath.close()
+        }
+
+        color.set()
+        iconPath.fill()
+    }
+
     private func drawOneRow(value: String, x: CGFloat) -> CGFloat {
         let dark = self.isDarkMode
         let entry = self.textCache.entry(value, key: "one\(dark)") {
