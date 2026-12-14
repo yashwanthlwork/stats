@@ -221,9 +221,10 @@ public class BatteryWidget: WidgetWrapper {
                 let fontSize: CGFloat = self.xlSizeState ? 9 : 8
                 let style = NSMutableParagraphStyle()
                 style.alignment = .center
+                let fgColor = self.contrastForegroundColor(for: color, coverage: CGFloat(percentage))
                 let attributes = [
                     NSAttributedString.Key.font: NSFont.systemFont(ofSize: fontSize, weight: .bold),
-                    NSAttributedString.Key.foregroundColor: NSColor.clear,
+                    NSAttributedString.Key.foregroundColor: fgColor,
                     NSAttributedString.Key.paragraphStyle: style
                 ]
                 
@@ -232,11 +233,7 @@ public class BatteryWidget: WidgetWrapper {
                 let textWidth = maxWidth - boltAreaWidth
                 let rect = CGRect(x: inner.bounds.origin.x + (showInnerWithCharger ? 0.5 : 0), y: (Constants.Widget.height-(fontSize+2))/2, width: textWidth, height: fontSize)
                 let str = NSAttributedString.init(string: value, attributes: attributes)
-                
-                ctx.saveGState()
-                ctx.setBlendMode(.destinationIn)
                 str.draw(with: rect)
-                ctx.restoreGState()
             }
         } else {
             let attributes = [
@@ -255,16 +252,19 @@ public class BatteryWidget: WidgetWrapper {
         }
         
         if ACStatus && self.chargerIconInside {
-            if showInnerWithCharger && percentage != nil {
+            if showInnerWithCharger, let percentage {
                 let boltCenter = CGPoint(
                     x: batteryFrame.bounds.maxX - 4.5,
                     y: batteryFrame.bounds.origin.y + (batteryFrame.bounds.height/2)
                 )
+                let fillColor = percentage.batteryColor(color: self.colorState)
+                let fgColor = self.contrastForegroundColor(for: fillColor, coverage: percentage >= 0.85 ? 1.0 : 0.25)
                 self.drawCompactACIcon(
                     ctx: ctx,
                     center: boltCenter,
                     height: self.xlSizeState ? 10 : 8.5,
-                    charging: charging
+                    charging: charging,
+                    color: fgColor
                 )
             } else {
                 let batteryCenter: CGPoint = CGPoint(
@@ -283,7 +283,19 @@ public class BatteryWidget: WidgetWrapper {
         self.setWidth(width)
     }
     
-    private func drawCompactACIcon(ctx: CGContext, center: CGPoint, height: CGFloat, charging: Bool) {
+    private func contrastForegroundColor(for fillColor: NSColor, coverage: CGFloat) -> NSColor {
+        let resolved = fillColor.usingColorSpace(.sRGB) ?? fillColor
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        resolved.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let fillLuminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let menuBarLuminance: CGFloat = self.isDarkMode ? 0.15 : 0.85
+        let effectiveLuminance = coverage >= 0.5
+            ? fillLuminance
+            : (0.5 * fillLuminance + 0.5 * menuBarLuminance)
+        return effectiveLuminance > 0.52 ? NSColor.black : NSColor.white
+    }
+    
+    private func drawCompactACIcon(ctx: CGContext, center: CGPoint, height: CGFloat, charging: Bool, color: NSColor) {
         let iconPath = NSBezierPath()
         
         if charging {
@@ -322,11 +334,8 @@ public class BatteryWidget: WidgetWrapper {
             iconPath.close()
         }
         
-        ctx.saveGState()
-        ctx.setBlendMode(.destinationOut)
-        NSColor.black.set()
+        color.set()
         iconPath.fill()
-        ctx.restoreGState()
     }
     
     private func drawOneRow(value: String, x: CGFloat) -> CGFloat {
